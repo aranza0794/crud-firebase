@@ -1,0 +1,277 @@
+<!-- src/app/components/productos/productos.component.html -->
+
+<!-- MODAL FORMULARIO -->
+<div class="modal-overlay" *ngIf="mostrarFormulario" (click)="cancelar()">
+  <div class="modal-card" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <h2 class="modal-title">
+        {{ modoEdicion ? '✏️ Editar Producto' : '＋ Nuevo Producto' }}
+      </h2>
+      <button class="modal-close" (click)="cancelar()"><i class="ti ti-x"></i></button>
+    </div>
+
+    <div class="modal-body">
+      <div class="form-group" [class.has-error]="errores['nombre']">
+        <label>Nombre del producto</label>
+        <input type="text" [(ngModel)]="formulario.nombre"
+          placeholder="Ej: Laptop Lenovo IdeaPad" />
+        <span class="field-error" *ngIf="errores['nombre']">
+          <i class="ti ti-alert-circle"></i>{{ errores['nombre'] }}
+        </span>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group" [class.has-error]="errores['categoria']">
+          <label>Categoría</label>
+          <select [(ngModel)]="formulario.categoria">
+            <option value="">Seleccionar...</option>
+            <option *ngFor="let cat of categorias" [value]="cat">{{ cat }}</option>
+          </select>
+          <span class="field-error" *ngIf="errores['categoria']">
+            <i class="ti ti-alert-circle"></i>{{ errores['categoria'] }}
+          </span>
+        </div>
+        <div class="form-group" [class.has-error]="errores['precio']">
+          <label>Precio (MXN)</label>
+          <input type="number" [(ngModel)]="formulario.precio" placeholder="0.00" min="0" step="0.01" />
+          <span class="field-error" *ngIf="errores['precio']">
+            <i class="ti ti-alert-circle"></i>{{ errores['precio'] }}
+          </span>
+        </div>
+        <div class="form-group" [class.has-error]="errores['stock']">
+          <label>Stock</label>
+          <input type="number" [(ngModel)]="formulario.stock" placeholder="0" min="0" />
+          <span class="field-error" *ngIf="errores['stock']">
+            <i class="ti ti-alert-circle"></i>{{ errores['stock'] }}
+          </span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Descripción <span class="label-hint">(una caracteristica por linea)</span></label>
+        <textarea [(ngModel)]="formulario.descripcion"
+          placeholder="Color negro&#10;Batería de 24 hrs&#10;Capacidad de 512GB"
+          rows="4"></textarea>
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn-cancelar" (click)="cancelar()">Cancelar</button>
+      <button class="btn-guardar" (click)="guardar()" [disabled]="cargando">
+        <i class="ti ti-device-floppy"></i>
+        {{ cargando ? 'Guardando...' : (modoEdicion ? 'Actualizar' : 'Guardar') }}
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL CONFIRMAR ELIMINACIÓN -->
+<div class="modal-overlay" *ngIf="mostrarConfirmacion" (click)="cancelarEliminar()">
+  <div class="modal-confirm" (click)="$event.stopPropagation()">
+    <div class="confirm-icon"><i class="ti ti-trash"></i></div>
+    <h3 class="confirm-title">¿Eliminar producto?</h3>
+    <p class="confirm-text">Esta acción no se puede deshacer. El producto será eliminado permanentemente de Firebase.</p>
+    <div class="confirm-actions">
+      <button class="btn-cancelar" (click)="cancelarEliminar()">Cancelar</button>
+      <button class="btn-eliminar" (click)="eliminarConfirmado()" [disabled]="cargando">
+        <i class="ti ti-trash"></i>
+        {{ cargando ? 'Eliminando...' : 'Sí, eliminar' }}
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ROOT -->
+<div class="inv-root">
+
+  <!-- HEADER -->
+  <header class="inv-header">
+    <div class="header-left">
+      <div class="logo-icon"><i class="ti ti-box"></i></div>
+      <div class="logo-text">
+        <h1>
+          <span class="hl-green">Inventario</span>&nbsp;<span class="hl-purple">Firebase</span>
+        </h1>
+        <p>CRUD Angular 17 · Cloud Firestore · Tiempo Real</p>
+      </div>
+    </div>
+    <button class="btn-tema" (click)="toggleTema()">
+      <i class="ti" [class.ti-sun]="temaOscuro" [class.ti-moon]="!temaOscuro"></i>
+      {{ temaOscuro ? 'Modo claro' : 'Modo oscuro' }}
+    </button>
+  </header>
+
+  <div class="header-divider"></div>
+
+  <!-- TOAST — dentro del root, con margen -->
+  <div class="toast-wrap" *ngIf="mensajeExito">
+    <div class="toast-exito" [class.toast-delete]="mensajeExito.includes('eliminado')">
+      <i class="ti" [class.ti-circle-check]="!mensajeExito.includes('eliminado')"
+                    [class.ti-trash]="mensajeExito.includes('eliminado')"></i>
+      {{ mensajeExito }}
+    </div>
+  </div>
+
+  <!-- ALERTA STOCK CRÍTICO -->
+  <ng-container *ngIf="productos$ | async as todos">
+    <div class="alerta-stock" *ngIf="stockCritico(todos) > 0">
+      <div class="alerta-inner">
+        <i class="ti ti-alert-triangle"></i>
+        <span>
+          <strong>{{ stockCritico(todos) }} producto{{ stockCritico(todos) > 1 ? 's' : '' }}</strong>
+          con stock crítico (≤ 5 unidades)
+        </span>
+      </div>
+    </div>
+  </ng-container>
+
+  <!-- STATS -->
+  <div class="inv-stats" *ngIf="productos$ | async as todos">
+    <div class="stat-card purple">
+      <div class="stat-icon-wrap purple"><i class="ti ti-currency-dollar"></i></div>
+      <div>
+        <div class="stat-label">Valor en inventario</div>
+        <div class="stat-value purple">
+          {{ getTotalValor(todos) | currency:'MXN':'symbol':'1.0-0' }}
+        </div>
+      </div>
+    </div>
+    <div class="stat-card blue">
+      <div class="stat-icon-wrap blue"><i class="ti ti-stack-2"></i></div>
+      <div>
+        <div class="stat-label">Unidades en stock</div>
+        <div class="stat-value blue">{{ getTotalStock(todos) }}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOOLBAR -->
+  <div class="inv-toolbar">
+    <div class="search-wrap">
+      <i class="ti ti-search"></i>
+      <input class="search-input" type="text"
+        placeholder="Buscar por nombre, categoría o descripción..."
+        [(ngModel)]="busqueda" />
+      <button class="search-clear" *ngIf="busqueda" (click)="busqueda = ''">
+        <i class="ti ti-x"></i>
+      </button>
+    </div>
+    <select class="filter-select" [(ngModel)]="categoriaSeleccionada">
+      <option value="">Todas las categorías</option>
+      <option *ngFor="let cat of categorias" [value]="cat">{{ cat }}</option>
+    </select>
+    <button class="btn-new" (click)="abrirFormulario()">
+      <i class="ti ti-plus"></i>Agregar Producto
+    </button>
+  </div>
+
+  <!-- TABLA -->
+  <div class="inv-body">
+    <ng-container *ngIf="productos$ | async as productos">
+      <ng-container *ngIf="filtrar(productos) as lista">
+
+        <div class="section-header">
+          <div class="section-title">
+            <i class="ti ti-layout-list"></i>Productos Registrados
+          </div>
+          <span class="count-badge">
+            {{ lista.length }} registro{{ lista.length !== 1 ? 's' : '' }}
+          </span>
+        </div>
+
+        <!-- Skeleton loader -->
+        <div class="skeleton-wrap"
+          *ngIf="lista.length === 0 && !busqueda && !categoriaSeleccionada">
+          <div class="skeleton-row" *ngFor="let i of [1,2,3]"></div>
+        </div>
+
+        <table class="inv-table" *ngIf="lista.length > 0; else sinResultados">
+          <thead>
+            <tr>
+              <th class="th-sort" (click)="ordenarPor('nombre')">
+                Producto <span class="sort-icon">{{ iconoOrden('nombre') }}</span>
+              </th>
+              <th class="th-sort" (click)="ordenarPor('categoria')">
+                Categoría <span class="sort-icon">{{ iconoOrden('categoria') }}</span>
+              </th>
+              <th class="th-sort" (click)="ordenarPor('precio')">
+                Precio <span class="sort-icon">{{ iconoOrden('precio') }}</span>
+              </th>
+              <th class="th-sort" (click)="ordenarPor('stock')">
+                Stock <span class="sort-icon">{{ iconoOrden('stock') }}</span>
+              </th>
+              <th>Descripción</th>
+              <th>Fecha</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let p of lista"
+              [class.row-critico]="p.stock <= 5 && p.stock > 0"
+              [class.row-agotado]="p.stock === 0">
+              <td data-label="Producto">
+                <div class="prod-cell">
+                  <div class="prod-avatar"><i class="ti ti-box"></i></div>
+                  <div>
+                    <p class="prod-name">{{ p.nombre }}</p>
+                    <p class="prod-id">#{{ (p.id || '------').slice(0,8).toUpperCase() }}</p>
+                  </div>
+                </div>
+              </td>
+              <td data-label="Categoría">
+                <span class="cat-badge"><i class="ti ti-tag"></i>{{ p.categoria }}</span>
+              </td>
+              <td data-label="Precio">
+                <div class="price-cell">{{ p.precio | currency:'MXN':'symbol':'1.2-2' }}</div>
+              </td>
+              <td data-label="Stock">
+                <div class="stock-wrap">
+                  <span class="stock-chip"
+                    [class.stock-ok]="p.stock > 5"
+                    [class.stock-low]="p.stock > 0 && p.stock <= 5"
+                    [class.stock-empty]="p.stock === 0">
+                    {{ p.stock }}
+                  </span>
+                  <span class="stock-alerta" *ngIf="p.stock <= 5 && p.stock > 0">¡Bajo!</span>
+                  <span class="stock-alerta agotado" *ngIf="p.stock === 0">Agotado</span>
+                </div>
+              </td>
+              <td data-label="Descripción">
+                <div class="desc-cell">
+                  <span *ngFor="let linea of getLineas(p.descripcion)">{{ linea }}</span>
+                </div>
+              </td>
+              <td data-label="Fecha">
+                <div class="fecha-cell">{{ formatearFecha(p.createdAt) }}</div>
+              </td>
+              <td data-label="Acciones">
+                <div class="actions-cell">
+                  <button class="btn-edit" (click)="editar(p)">
+                    <i class="ti ti-pencil"></i>Editar
+                  </button>
+                  <button class="btn-del" (click)="confirmarEliminar(p.id!)">
+                    <i class="ti ti-trash"></i>Eliminar
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <ng-template #sinResultados>
+          <div class="empty-state" *ngIf="busqueda || categoriaSeleccionada">
+            <i class="ti ti-mood-empty"></i>
+            <p>No se encontraron productos</p>
+            <span>Intenta con otra búsqueda o categoría</span>
+          </div>
+        </ng-template>
+
+      </ng-container>
+    </ng-container>
+  </div>
+
+  <footer class="inv-footer">
+    Angular 17 &nbsp;·&nbsp; Cloud Firestore &nbsp;·&nbsp; CSS Puro &nbsp;·&nbsp; Práctica CRUD
+  </footer>
+
+</div>
